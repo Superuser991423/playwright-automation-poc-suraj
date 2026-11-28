@@ -2,39 +2,116 @@
 import { test, expect } from '@playwright/test';
 import { CartPage } from '../../src/pages/toolshop/CartPage';
 
-// Reuse authenticated session created in A2
+// A5 does not require authentication.
+// Use a fresh browser state to avoid previous cart data.
 test.use({
-  storageState: 'playwright/.auth/toolshop.json',
+  storageState: {
+    cookies: [],
+    origins: [],
+  },
 });
 
 test.describe('Toolshop - A5 Cart Functionality', () => {
-  let cartPage: CartPage;
 
-  test.beforeEach(async ({ page }) => {
-    cartPage = new CartPage(page);
-    await cartPage.navigate();
-  });
+  test('@ui @regression A5 Add multiple products, change quantities and verify totals',
+    async ({ page }) => {
 
-  // Test Case 1: Verify cart page is accessible
-  test('Verify cart page is accessible', async ({ page }) => {
-    await expect(page).toHaveURL(/checkout/);
-  });
+      const cartPage = new CartPage(page);
 
-  // Test Case 2: Temporarily skipped due to application issue
-  test.skip('Verify empty cart message', async () => {
-    await expect(cartPage.emptyCartMessage).toBeVisible({
-      timeout: 15000,
-    });
+      const firstProduct = 'Combination Pliers';
+      const secondProduct = 'Pliers';
 
-    await expect(cartPage.emptyCartMessage).toContainText(
-      'The cart is empty. Nothing to display.'
-    );
-  });
+      // Step 1: Add first product
+      await cartPage.addProductByName(firstProduct);
 
-  // Test Case 3: Verify cart has no products when empty
-  test('Verify cart has no products when empty', async () => {
-    await expect.poll(
-      () => cartPage.getCartItemCount()
-    ).toBe(0);
-  });
+      // Step 2: Add second product
+      await cartPage.addProductByName(secondProduct);
+
+      // Step 3: Open cart
+      await cartPage.navigate();
+
+      // Step 4: Verify both products are in cart
+      await cartPage.verifyProductInCart(firstProduct);
+      await cartPage.verifyProductInCart(secondProduct);
+
+      // Step 5: Verify cart contains two product rows
+      await expect.poll(
+        () => cartPage.getCartItemCount()
+      ).toBe(2);
+
+      // Step 6: Change first product quantity to 2
+      await cartPage.updateProductQuantity(
+        firstProduct,
+        2
+      );
+
+      // Step 7: Change second product quantity to 3
+      await cartPage.updateProductQuantity(
+        secondProduct,
+        3
+      );
+
+      // Step 8: Verify updated quantities
+      await expect.poll(
+        () => cartPage.getProductQuantity(firstProduct)
+      ).toBe(2);
+
+      await expect.poll(
+        () => cartPage.getProductQuantity(secondProduct)
+      ).toBe(3);
+
+      // Step 9: Read product unit prices
+      const firstPrice =
+        await cartPage.getProductPriceCents(firstProduct);
+
+      const secondPrice =
+        await cartPage.getProductPriceCents(secondProduct);
+
+      // Step 10: Calculate expected subtotals
+      const expectedFirstSubtotal = firstPrice * 2;
+      const expectedSecondSubtotal = secondPrice * 3;
+
+      // Step 11: Verify first product subtotal
+      await expect.poll(
+        () => cartPage.getProductSubtotalCents(firstProduct)
+      ).toBe(expectedFirstSubtotal);
+
+      // Step 12: Verify second product subtotal
+      await expect.poll(
+        () => cartPage.getProductSubtotalCents(secondProduct)
+      ).toBe(expectedSecondSubtotal);
+
+      // Step 13: Calculate expected grand total
+      const expectedGrandTotal =
+        expectedFirstSubtotal + expectedSecondSubtotal;
+
+      // Step 14: Verify cart grand total
+      await expect.poll(
+        () => cartPage.getCartTotalCents()
+      ).toBe(expectedGrandTotal);
+
+      console.log('First Product:', firstProduct);
+      console.log('First Quantity:', 2);
+      console.log('First Unit Price:', firstPrice / 100);
+      console.log(
+        'First Subtotal:',
+        expectedFirstSubtotal / 100
+      );
+
+      console.log('Second Product:', secondProduct);
+      console.log('Second Quantity:', 3);
+      console.log('Second Unit Price:', secondPrice / 100);
+      console.log(
+        'Second Subtotal:',
+        expectedSecondSubtotal / 100
+      );
+
+      console.log(
+        'Expected Grand Total:',
+        expectedGrandTotal / 100
+      );
+
+      console.log('A5 Cart Validation: PASSED');
+    }
+  );
 });

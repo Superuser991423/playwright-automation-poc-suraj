@@ -1,97 +1,88 @@
-
 import { test, expect } from '@playwright/test';
-import fs from 'fs';
-import path from 'path';
+import { LoginPage } from '../../src/pages/toolshop/LoginPage';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
 
-const BASE_URL = process.env.TOOLSHOP_BASE_URL;
-const USER_EMAIL = process.env.TOOLSHOP_USER_EMAIL;
-const USER_PASSWORD = process.env.TOOLSHOP_USER_PASSWORD;
+const STORAGE_STATE_PATH = 'playwright/.auth/toolshop-a2.json';
 
-const AUTH_FILE = path.resolve(
-  process.cwd(),
-  'playwright',
-  '.auth',
-  'toolshop.json'
-);
+test('@api @ui @auth A2 Login once and save storage state', async ({
+  request,
+  page,
+}) => {
+  // Step 1: Validate API configuration
+  const apiUrl = process.env.TOOLSHOP_API_URL;
 
-test('@ui @auth A2 Login and Save Storage State', async ({ page }) => {
-
-  // Step 1: Validate environment variables
-  expect(BASE_URL, 'TOOLSHOP_BASE_URL is missing').toBeTruthy();
-  expect(USER_EMAIL, 'TOOLSHOP_USER_EMAIL is missing').toBeTruthy();
-  expect(USER_PASSWORD, 'TOOLSHOP_USER_PASSWORD is missing').toBeTruthy();
-
-  // Step 2: Open Toolshop
-  await page.goto(BASE_URL!);
-
-  // Step 3: Navigate to Login page
-  await page.getByText('Sign in', { exact: true }).click();
-
-  // Step 4: Verify Login page
-  await expect(
-    page.locator('input[data-test="email"]')
-  ).toBeVisible();
-
-  // Step 5: Enter email
-  await page.locator('input[data-test="email"]').fill(USER_EMAIL!);
-
-  // Step 6: Enter password
-  await page.locator('input[data-test="password"]').fill(USER_PASSWORD!);
-
-  // Step 7: Click Login
-  await page.getByRole('button', { name: 'Login' }).click();
-
-  // Step 8: Wait for login response
-  const accountHeading = page.locator('[data-test="page-title"]');
-  const loginError = page.getByText('Invalid email or password', {
-    exact: true
-  });
-
-  await expect(accountHeading.or(loginError)).toBeVisible({
-    timeout: 15000
-  });
-
-  // Step 9: Handle unsuccessful login
-  if (await loginError.isVisible()) {
-    console.error('Login failed: Invalid email or password');
-    console.log('Current URL:', page.url());
-
-    await page.screenshot({
-      path: 'test-results/a2-login-failed.png',
-      fullPage: true
-    });
-
-    throw new Error(
-      'Toolshop login failed. Please verify credentials in .env file.'
-    );
+  if (!apiUrl) {
+    throw new Error('TOOLSHOP_API_URL is missing from .env');
   }
 
-  // Step 10: Verify successful login
-  await expect(accountHeading).toHaveText('My account');
+  // Step 2: Generate unique user details
+  const uniqueId = `${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2, 8)}`;
 
-  console.log('Login successful:', USER_EMAIL);
+  const userData = {
+    first_name: 'Suraj',
+    last_name: 'Maurya',
+    email: `qa-a2-${uniqueId}@example.com`,
+    password: `Suraj!Qa#${Date.now()}x`,
+    dob: '2000-04-15',
+    phone: '9876543210',
+    address: {
+      street: 'Test Street',
+      city: 'Mohali',
+      state: 'Punjab',
+      country: 'India',
+      postal_code: '160055',
+    },
+  };
 
-  // Step 11: Create authentication directory
-  fs.mkdirSync(path.dirname(AUTH_FILE), {
-    recursive: true
-  });
-
-  // Step 12: Save Storage State
-  await page.context().storageState({
-    path: AUTH_FILE
-  });
-
-  // Step 13: Verify Storage State file
-  expect(fs.existsSync(AUTH_FILE)).toBeTruthy();
-
-  const savedState = JSON.parse(
-    fs.readFileSync(AUTH_FILE, 'utf-8')
+  // Step 3: Register user through API
+  const response = await request.post(
+    `${apiUrl.replace(/\/$/, '')}/users/register`,
+    {
+      data: userData,
+    }
   );
 
-  expect(savedState).toHaveProperty('cookies');
-  expect(savedState).toHaveProperty('origins');
+  // Step 4: Verify registration
+  expect(response.status()).toBe(201);
 
-  console.log('Storage State saved successfully!');
-  console.log('File location:', AUTH_FILE);
+  const responseBody = await response.json();
 
+  expect(responseBody.email).toBe(userData.email);
+
+  console.log('A2 User registered:', userData.email);
+
+  // Step 5: Initialize Login Page Object
+  const loginPage = new LoginPage(page);
+
+  // Step 6: Open Toolshop
+  await loginPage.navigate();
+
+  // Step 7: Open Login page
+  await loginPage.openLoginPage();
+
+  // Step 8: Login with registered user
+  await loginPage.login(
+    userData.email,
+    userData.password
+  );
+
+  // Step 9: Verify successful login
+  await loginPage.verifyLoginSuccess();
+
+  console.log('A2 UI Login successful');
+
+  // Step 10: Ensure auth folder exists
+  await mkdir(path.dirname(STORAGE_STATE_PATH), {
+    recursive: true,
+  });
+
+  // Step 11: Save authenticated browser state
+  await page.context().storageState({
+    path: STORAGE_STATE_PATH,
+  });
+
+  console.log('A2 Storage state saved successfully');
 });

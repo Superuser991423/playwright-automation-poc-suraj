@@ -1,5 +1,5 @@
 ﻿
-import { Page, Locator } from '@playwright/test';
+import { Page, Locator, expect } from '@playwright/test';
 
 export class ToolshopPage {
   readonly page: Page;
@@ -24,13 +24,18 @@ export class ToolshopPage {
   // A4 - Sorting locator
   readonly sortDropdown: Locator;
 
+  // Pagination locator
+  readonly paginationButtons: Locator;
+
   constructor(page: Page) {
     this.page = page;
 
+    // Search locators
     this.searchInput = page.getByTestId('search-query');
     this.searchButton = page.getByTestId('search-submit');
     this.searchResetButton = page.getByTestId('search-reset');
 
+    // Filter locators
     this.categorySection = page.getByText('By category:', {
       exact: true,
     });
@@ -44,12 +49,21 @@ export class ToolshopPage {
 
     this.ecoFriendlyFilter = page.getByTestId('eco-friendly-filter');
 
-    this.productCards = page.locator('a.card[data-test^="product-"]');
+    // Product locators
+    this.productCards = page.locator(
+      'a.card[data-test^="product-"]'
+    );
+
     this.productNames = page.getByTestId('product-name');
     this.productPrices = page.getByTestId('product-price');
 
-    // A4 - Sorting dropdown
+    // Sorting locator
     this.sortDropdown = page.getByTestId('sort');
+
+    // Pagination locator
+    this.paginationButtons = page.locator(
+      '.pagination button[aria-label^="Page-"]'
+    );
   }
 
   // Common navigation
@@ -109,13 +123,17 @@ export class ToolshopPage {
   // A4 - Sorting methods
   async selectSortOption(option: string): Promise<void> {
     await this.sortDropdown.waitFor({ state: 'visible' });
-    await this.sortDropdown.selectOption({ label: option });
+
+    await this.sortDropdown.selectOption({
+      label: option,
+    });
   }
 
   async getProductPrices(): Promise<string[]> {
     return this.productPrices.allTextContents();
   }
 
+  // Get product names and CO2 ratings on current page
   async getProductNamesAndCo2Ratings(): Promise<
     { name: string; rating: string }[]
   > {
@@ -131,7 +149,9 @@ export class ToolshopPage {
           /rating-[a-e]/i.test(String(element.className))
         );
 
-        const ratingClass = String(ratingElement?.className ?? '');
+        const ratingClass = String(
+          ratingElement?.className ?? ''
+        );
 
         const rating =
           ['a', 'b', 'c', 'd', 'e'].find(value =>
@@ -141,5 +161,73 @@ export class ToolshopPage {
         return { name, rating };
       })
     );
+  }
+
+  // Pagination - Go to a specific page
+  async goToPage(pageNumber: number): Promise<void> {
+    const pageButton = this.page.getByRole('button', {
+      name: `Page-${pageNumber}`,
+      exact: true,
+    });
+
+    await pageButton.click();
+
+    // Wait until selected page becomes active
+    await expect(
+      this.page.locator('.pagination .page-item.active')
+    ).toContainText(String(pageNumber));
+
+    // Ensure product cards are visible
+    await expect(this.productCards.first()).toBeVisible();
+  }
+
+  // Pagination - Get total available pages
+  async getTotalPages(): Promise<number> {
+    const pageCount = await this.paginationButtons.count();
+
+    if (pageCount === 0) {
+      return 1;
+    }
+
+    const pageLabels = await this.paginationButtons.evaluateAll(
+      buttons =>
+        buttons.map(button =>
+          Number(button.textContent?.trim())
+        )
+    );
+
+    const validPages = pageLabels.filter(
+      pageNumber =>
+        Number.isInteger(pageNumber) && pageNumber > 0
+    );
+
+    return Math.max(1, ...validPages);
+  }
+
+  // Collect CO2 ratings from all pages
+  async getAllProductsWithCo2Ratings(): Promise<
+    { name: string; rating: string }[]
+  > {
+    const allProducts: {
+      name: string;
+      rating: string;
+    }[] = [];
+
+    const totalPages = await this.getTotalPages();
+
+    for (
+      let pageNumber = 1;
+      pageNumber <= totalPages;
+      pageNumber++
+    ) {
+      await this.goToPage(pageNumber);
+
+      const products =
+        await this.getProductNamesAndCo2Ratings();
+
+      allProducts.push(...products);
+    }
+
+    return allProducts;
   }
 }
